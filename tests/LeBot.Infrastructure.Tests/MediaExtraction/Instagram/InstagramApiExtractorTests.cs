@@ -249,6 +249,33 @@ public class InstagramApiExtractorTests
     }
 
     [Fact]
+    public async Task ExtractAsync_ApiCall_SendsBrowserFetchMetadataSoInstagramAnswersJson()
+    {
+        const string json =
+            """
+            {
+              "items": [{
+                "media_type": 1,
+                "image_versions2": { "candidates": [ { "url": "https://cdn.test/single.jpg" } ] }
+              }]
+            }
+            """;
+
+        // Mirrors Instagram since 2026-12: without fetch metadata the API answers with its HTML app shell.
+        var sut = CreateSut(
+            request => IsApiCall(request) && !HasFetchMetadata(request)
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<!DOCTYPE html><html></html>") }
+                : Respond(request, json, null),
+            CookieProviderReturning(SomeCookies()));
+
+        var result = await sut.ExtractAsync(new Uri("https://www.instagram.com/p/abc/"), CancellationToken.None);
+
+        var ok = result.Should().BeOfType<Result<MediaPayload, ExtractionError>.Ok>().Subject;
+        ok.Value.Items.Should().ContainSingle().Which.Kind.Should().Be(MediaKind.Photo);
+        Cleanup(ok.Value);
+    }
+
+    [Fact]
     public async Task ExtractAsync_UnparseableJson_ReturnsToolFailure()
     {
         var sut = CreateSut(_ => Json("definitely not json {"), CookieProviderReturning(SomeCookies()));
@@ -291,6 +318,18 @@ public class InstagramApiExtractorTests
             },
         };
     }
+
+    private static bool IsApiCall(HttpRequestMessage request) =>
+        request.RequestUri is { } uri
+        && uri.AbsoluteUri.Contains("/api/v1/media/", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasFetchMetadata(HttpRequestMessage request) =>
+        HeaderIs(request, "Sec-Fetch-Mode", "cors")
+        && HeaderIs(request, "Sec-Fetch-Site", "same-origin")
+        && HeaderIs(request, "Sec-Fetch-Dest", "empty");
+
+    private static bool HeaderIs(HttpRequestMessage request, string name, string value) =>
+        request.Headers.TryGetValues(name, out var values) && values.SequenceEqual([value]);
 
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK)
     {

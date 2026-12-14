@@ -176,6 +176,13 @@ internal sealed class InstagramApiExtractor : IPlatformExtractor
             request.Headers.UserAgent.ParseAdd(BrowserUserAgent);
             request.Headers.TryAddWithoutValidation("X-IG-App-ID", WebAppId);
             request.Headers.TryAddWithoutValidation("Cookie", cookies.ToHeaderValue());
+
+            // A browser user agent without the fetch metadata a browser's own XHR carries reads as a
+            // page navigation, and since 2026-12 Instagram answers that with its HTML app shell
+            // (HTTP 200) instead of the JSON. All three headers are needed; Sec-Fetch-Mode alone is not enough.
+            request.Headers.TryAddWithoutValidation("Sec-Fetch-Mode", "cors");
+            request.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "same-origin");
+            request.Headers.TryAddWithoutValidation("Sec-Fetch-Dest", "empty");
             return await client.SendAsync(request, token);
         }, cancellationToken);
 
